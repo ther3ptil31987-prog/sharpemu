@@ -81,6 +81,10 @@ public sealed class GuiSettings
     // shown outside any game follow it too.
     public string ConsoleLanguage { get; set; } = "EnglishUS";
 
+    public string ConsoleModel { get; set; } = "PS5";
+
+    public string PssrUpscaler { get; set; } = "Auto";
+
     /// <summary>
     /// The console user's name, machine-wide as on the console itself. Games read it as the
     /// default text of on-screen keyboards (SHARPEMU_DEFAULT_PROFILE).
@@ -91,6 +95,14 @@ public sealed class GuiSettings
     public bool DiscordRichPresence { get; set; } = true;
 
     public bool CheckForUpdatesOnStartup { get; set; } = true;
+
+    /// <summary>
+    /// Run games in a Windows AppContainer sandbox (Windows only). Off by default; SHARPEMU_SANDBOX=0/1 in the
+    /// environment overrides it (<see cref="SharpEmu.HLE.Host.Windows.SandboxLaunchPolicy"/>).
+    /// </summary>
+    public bool RunInSandbox { get; set; }
+
+    public bool RunInSandboxChosenByUser { get; set; }
 
     /// <summary>
     /// Discord application ID used for Rich Presence; the default is the
@@ -141,6 +153,7 @@ public sealed class GuiSettings
             ? trophyKey : string.Empty;
         settings.DefaultProfile = NormalizeDefaultProfile(settings.DefaultProfile);
         settings.DiscordClientId ??= "1525606762248540221";
+        settings.RunInSandbox &= settings.RunInSandboxChosenByUser;
         settings.LibraryLayout = NormalizeChoice(settings.LibraryLayout, "Carousel", "Grid");
         settings.TitleMusicVolume = double.IsFinite(settings.TitleMusicVolume)
             ? Math.Clamp(settings.TitleMusicVolume, 0.0, 1.0)
@@ -181,6 +194,8 @@ public sealed class GuiSettings
             "Vietnamese",
             "Indonesian",
             "Ukrainian");
+        settings.ConsoleModel = NormalizeChoice(settings.ConsoleModel, "PS5", "PS5Pro");
+        settings.PssrUpscaler = NormalizeChoice(settings.PssrUpscaler, "Auto", "Dlss", "Fsr", "Xess", "Basic");
         settings.EmbeddedConsoleHeight = NormalizeConsoleSize(settings.EmbeddedConsoleHeight, 240, 120);
         settings.ConsoleWindowWidth = NormalizeConsoleSize(settings.ConsoleWindowWidth, 980, 520);
         settings.ConsoleWindowHeight = NormalizeConsoleSize(settings.ConsoleWindowHeight, 620, 320);
