@@ -356,6 +356,7 @@ public partial class MainWindow : Window
                 LaunchSelected();
             }
         };
+        LaunchProButton.Click += (_, _) => LaunchSelected(proMode: true);
         ClearLogButton.Click += (_, _) => { _consoleLines.Clear(); _allConsoleLines.Clear(); };
         CopyLogButton.Click += async (_, _) => await CopyConsoleAsync();
         DetachConsoleButton.Click += (_, _) => ShowConsoleWindow();
@@ -452,6 +453,7 @@ public partial class MainWindow : Window
         GameList.AddHandler(ContextRequestedEvent, OnGameContextRequested, RoutingStrategies.Tunnel);
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         CtxLaunch.Click += (_, _) => LaunchSelected();
+        CtxLaunchPro.Click += (_, _) => LaunchSelected(proMode: true);
         CtxLaunchVariables.Click += async (_, _) => await LaunchWithVariablesAsync();
         CtxCreateShortcut.Click += async (_, _) => await CreateSelectedGameShortcutAsync();
         CtxOpenFolder.Click += (_, _) => OpenSelectedGameFolder();
@@ -2149,6 +2151,7 @@ public partial class MainWindow : Window
 
     private static void AddBundledDemo(List<GameEntry> games, IReadOnlySet<string> excludedPaths)
     {
+        BundledDemo.RemoveLegacyPackage(AppContext.BaseDirectory);
         var demo = BundledDemo.FindPackage(AppContext.BaseDirectory);
         if (demo is null || excludedPaths.Contains(demo))
         {
@@ -2654,6 +2657,9 @@ public partial class MainWindow : Window
 
         GameList.SelectedItem = game;
         CtxLaunch.IsEnabled = !_isRunning;
+        CtxLaunchPro.IsVisible = game.HasProVersion &&
+            !string.Equals(_settings.ConsoleModel, "PS5Pro", StringComparison.OrdinalIgnoreCase);
+        CtxLaunchPro.IsEnabled = !_isRunning;
         CtxLaunchVariables.IsEnabled = !_isRunning;
         CtxCopyTitleId.IsEnabled = game.TitleId is not null;
         CtxGameSettings.IsEnabled = true;
@@ -3141,27 +3147,40 @@ public partial class MainWindow : Window
         }
     }
 
-    private async void LaunchSelected()
+    private async void LaunchSelected(bool proMode = false)
     {
-        if (GameList.SelectedItem is AddFolderTile)
+        if (!proMode && GameList.SelectedItem is AddFolderTile)
         {
             StartAddFolderFromTile();
+            return;
         }
-        else if (!_isRunning && GameList.SelectedItem is GameEntry { NeedsInstall: true } package)
-        {
-            await OfferInstallPackageAsync(package);
-        }
-        else if (!_isRunning && GameList.SelectedItem is GameEntry selected &&
-                 await SelectGameVersionAsync(selected) is { } game)
-        {
-            if (game.IsPackage && PkgZarConverter.FindPendingDestination(game.Path) is { } pending)
-            {
-                await ResumePendingConversionAsync(game.Path, pending);
-                return;
-            }
 
-            Launch(game.Path, game.Name, game.TitleId);
+        if (_isRunning || GameList.SelectedItem is not GameEntry selected)
+        {
+            return;
         }
+
+        if (!proMode && selected.NeedsInstall)
+        {
+            await OfferInstallPackageAsync(selected);
+            return;
+        }
+
+        var selection = proMode
+            ? SelectGameVersionAsync(GameVersions.ProEnhancedForGame(_allGames, selected))
+            : SelectGameVersionAsync(selected);
+        if (await selection is not { } game || (proMode && !game.SupportsPs5Pro))
+        {
+            return;
+        }
+
+        if (game.IsPackage && PkgZarConverter.FindPendingDestination(game.Path) is { } pending)
+        {
+            await ResumePendingConversionAsync(game.Path, pending);
+            return;
+        }
+
+        Launch(game.Path, game.Name, game.TitleId, consoleModelOverride: proMode ? "PS5Pro" : null);
     }
 
     private Task<GameEntry?> SelectGameVersionAsync(GameEntry game) =>
@@ -3186,7 +3205,8 @@ public partial class MainWindow : Window
         string ebootPath,
         string displayName,
         string? titleId = null,
-        IReadOnlyList<string>? oneOffVariables = null)
+        IReadOnlyList<string>? oneOffVariables = null,
+        string? consoleModelOverride = null)
     {
         if (_isRunning || Sheets.Top is UpscalerInstallDialog)
         {
@@ -3234,7 +3254,7 @@ public partial class MainWindow : Window
             _settings.ConsoleLanguage,
             effective,
             configuration.BuildEnvironment(_settings),
-            ConsoleModel: _settings.ConsoleModel,
+            ConsoleModel: consoleModelOverride ?? _settings.ConsoleModel,
             WithoutSandbox: _launchWithoutSandboxOnce);
         _launchWithoutSandboxOnce = false;
 
@@ -3489,6 +3509,7 @@ public partial class MainWindow : Window
         }
 
 
+        LaunchProButton.IsVisible = !_isRunning && GameList.SelectedItem is GameEntry { HasProVersion: true };
         GameSettingsButton.IsEnabled =
             GameList.SelectedItem is GameEntry;
         // Launch variables only mean something before a launch; hidden rather than greyed

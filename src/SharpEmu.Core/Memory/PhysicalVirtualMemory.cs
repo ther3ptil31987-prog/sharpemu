@@ -162,7 +162,7 @@ public sealed unsafe class PhysicalVirtualMemory : IVirtualMemory, IGuestMemoryA
             HostAddressRange? startupReservation = adoptStartupAddressReservations
                 ? new HostAddressRange(WindowsGuestAddressReservation.DataStart, WindowsGuestAddressReservation.DataSize)
                 : null;
-            _backedSpace = new GuestSpaceOwner(viewHost, backingBytes, preReserveGuestAddressSpace, startupReservation);
+            _backedSpace = new GuestSpaceOwner(viewHost, backingBytes, preReserveGuestAddressSpace, startupReservation, demandCommitted: true);
             RunBackingSelfTest();
         }
     }
@@ -1189,6 +1189,28 @@ public sealed unsafe class PhysicalVirtualMemory : IVirtualMemory, IGuestMemoryA
         {
             _gate.ExitReadLock();
         }
+    }
+
+    public bool TryGetMappingBounds(ulong address, out ulong begin, out ulong end)
+    {
+        _gate.EnterReadLock();
+        try
+        {
+            if (FindRegion(address, 1) is { } region)
+            {
+                begin = region.VirtualAddress;
+                end = region.VirtualAddress + region.Size;
+                return true;
+            }
+        }
+        finally
+        {
+            _gate.ExitReadLock();
+        }
+
+        begin = 0;
+        end = 0;
+        return false;
     }
 
     public bool IsBackedRange(ulong address, ulong size)

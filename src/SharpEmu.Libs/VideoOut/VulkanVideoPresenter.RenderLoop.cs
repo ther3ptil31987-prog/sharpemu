@@ -69,7 +69,7 @@ internal static unsafe partial class VulkanVideoPresenter
                         Volatile.Read(ref _presenterCloseRequested) ||
                         _relay.HasPendingCommands ||
                         (commandThread is not null ? commandThread.HasWork : _vulkanReady && _commandStream.HasPending) ||
-                        HasReadyPresentationLocked())
+                        !PresentationPaused && HasReadyPresentationLocked())
                     {
                         return;
                     }
@@ -153,6 +153,9 @@ internal static unsafe partial class VulkanVideoPresenter
                 return;
             }
 
+            // A burst may end at the last pipeline creation. Poll here even when no new pipeline arrives.
+            CheckpointPipelineCache();
+
             // Reuse of a frame slot waits only on that slot's tick, keeping
             // up to MaxFramesInFlight frames pipelined between CPU and GPU.
             var frameSlot = _currentFrameSlot;
@@ -214,6 +217,11 @@ internal static unsafe partial class VulkanVideoPresenter
                                 ? "SDL drawable resize"
                             : "restored SDL window",
                     Result.SuboptimalKhr);
+                return;
+            }
+
+            if (TryPresentPausedFrame())
+            {
                 return;
             }
 
@@ -447,6 +455,7 @@ internal static unsafe partial class VulkanVideoPresenter
                     $"Unsupported translated guest draw: {presentation.DrawKind}.");
             }
 
+            var frameCaptured = RecordFrameCapture(imageIndex);
             RecordOverlayLayers(imageIndex, frameSlot);
 
             if (PerfOverlay.DrawOnScreen)
@@ -502,6 +511,11 @@ internal static unsafe partial class VulkanVideoPresenter
             VideoOutExports.ReportPresentedFrame();
             PerfOverlay.RecordPresent();
             RenderPhaseProfile.RecordFrame();
+            if (frameCaptured)
+            {
+                DeliverFrameCapture(frameSlot, presentation.IsHdr);
+            }
+
             if (_swapchainReadbackPending)
             {
                 // Diagnostics read back GPU memory and need this frame done.
